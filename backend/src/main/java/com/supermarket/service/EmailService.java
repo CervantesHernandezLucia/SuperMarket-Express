@@ -1,11 +1,11 @@
 package com.supermarket.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.supermarket.dto.InfraDtos;
 import com.supermarket.exception.BusinessException;
 import com.supermarket.model.DetalleVenta;
 import com.supermarket.model.Producto;
 import com.supermarket.model.Venta;
-import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -14,8 +14,14 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class EmailService {
@@ -23,7 +29,13 @@ public class EmailService {
     private static final Logger log = LoggerFactory.getLogger(EmailService.class);
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss");
 
+    private static final String BREVO_API_URL = "https://api.brevo.com/v3/smtp/email";
+
     private final JavaMailSender mailSender;
+    private final ObjectMapper objectMapper;
+    private final HttpClient httpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(10))
+            .build();
 
     @Value("${app.mail.enabled:true}")
     private boolean mailEnabled;
@@ -37,18 +49,23 @@ public class EmailService {
     @Value("${app.mail.alert-to:}")
     private String alertTo;
 
-    public EmailService(JavaMailSender mailSender) {
+    @Value("${app.mail.brevo-api-key:}")
+    private String brevoApiKey;
+
+    public EmailService(JavaMailSender mailSender, ObjectMapper objectMapper) {
         this.mailSender = mailSender;
+        this.objectMapper = objectMapper;
     }
 
     public InfraDtos.EmailResponse sendCustomEmail(InfraDtos.EmailRequest req) {
         ensureMailConfigured();
         try {
             sendHtml(req.para(), req.asunto(), buildSimpleHtml(req.asunto(), req.mensaje()));
-            return new InfraDtos.EmailResponse(true, req.para(), "Correo enviado exitosamente vía Gmail SMTP");
+            String via = hasBrevo() ? "Brevo HTTPS API" : "Gmail SMTP";
+            return new InfraDtos.EmailResponse(true, req.para(), "Correo enviado exitosamente vía " + via);
         } catch (Exception ex) {
             log.error("Error enviando correo manual a {}: {}", req.para(), ex.getMessage());
-            throw new BusinessException("No se pudo enviar el correo vía SMTP: " + ex.getMessage());
+            throw new BusinessException("No se pudo enviar el correo: " + ex.getMessage());
         }
     }
 
@@ -80,20 +97,32 @@ public class EmailService {
         }
     }
 
+    private boolean hasBrevo() {
+        return brevoApiKey != null && !brevoApiKey.isBlank();
+    }
+
+    private boolean hasSmtp() {
+        return smtpUsername != null && !smtpUsername.isBlank();
+    }
+
     private boolean isConfigured() {
-        return mailEnabled && smtpUsername != null && !smtpUsername.isBlank();
+        return mailEnabled && (hasBrevo() || hasSmtp());
     }
 
     private void ensureMailConfigured() {
         if (!mailEnabled) {
             throw new BusinessException("El servicio de correo está deshabilitado (MAIL_ENABLED=false).");
         }
-        if (smtpUsername == null || smtpUsername.isBlank()) {
-            throw new BusinessException("Credenciales SMTP no configuradas. Define MAIL_USER y MAIL_PASS (Contraseña de Aplicación de Gmail).");
+        if (!hasBrevo() && !hasSmtp()) {
+            throw new BusinessException("Servicio de correo no configurado. Define BREVO_API_KEY (HTTPS para Render) o MAIL_USER y MAIL_PASS (SMTP local).");
         }
     }
 
-    private void sendHtml(String to, String subject, String htmlBody) throws MessagingException {
+    private void sendHtml(String to, String subject, String htmlBody) throws Exception {
+        if (hasBrevo()) {
+            sendViaBrevo(to, subject, htmlBody);
+            return;
+        }
         MimeMessage message = mailSender.createMimeMessage();
         MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
         helper.setFrom(fromAddress);
@@ -101,6 +130,29 @@ public class EmailService {
         helper.setSubject(subject);
         helper.setText(htmlBody, true);
         mailSender.send(message);
+    }
+
+    private void sendViaBrevo(String to, String subject, String htmlBody) throws Exception {
+        Map<String, Object> payload = Map.of(
+                "sender", Map.of("name", "SuperMarket Express", "email", fromAddress),
+                "to", List.of(Map.of("email", to)),
+                "subject", subject,
+                "htmlContent", htmlBody
+        );
+        String json = objectMapper.writeValueAsString(payload);
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(BREVO_API_URL))
+                .timeout(Duration.ofSeconds(15))
+                .header("api-key", brevoApiKey.trim())
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json))
+                .build();
+
+        HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new RuntimeException("Brevo API respondió HTTP " + response.statusCode() + ": " + response.body());
+        }
     }
 
     private String buildSimpleHtml(String titulo, String cuerpo) {
