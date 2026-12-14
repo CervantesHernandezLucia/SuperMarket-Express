@@ -1,0 +1,94 @@
+.shell-container {
+  height: 100vh;
+}
+
+.shell-sidenav {
+  width: 260px;
+  background-color: #ffffff;
+  border-inline-end: 1px solid var(--border-subtle);
+}
+
+.brand-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 20px;
+  background: linear-gradient(135deg, var(--brand-primary) 0%, #5c0018 100%);
+  color: #ffffff;
+}
+
+.brand-icon {
+  font-size: 30px;
+  width: 30px;
+  height: 30px;
+}
+
+.brand-name {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.brand-tag {
+  font-size: 0.75rem;
+  opacity: 0.85;
+}
+
+.nav-group-label {
+  padding: 14px 18px 4px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #7c6d73;
+}
+
+.nav-active {
+  background-color: rgba(128, 0, 33, 0.1) !important;
+  color: var(--brand-primary) !important;
+  font-weight: 500;
+
+  mat-icon {
+    color: var(--brand-primary) !important;
+  }
+}
+
+.shell-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: #ffffff;
+  border-block-end: 1px solid var(--border-subtle);
+  color: #26181c;
+}
+
+.toolbar-title {
+  font-size: 1.05rem;
+  font-weight: 500;
+  margin-inline-start: 6px;
+}
+
+.spacer {
+  flex: 1 1 auto;
+}
+
+.health-pill {
+  border-radius: 999px !important;
+  font-size: 0.82rem;
+
+  &--up {
+    border-color: var(--status-ok) !important;
+    color: var(--status-ok) !important;
+    background: var(--status-ok-bg) !important;
+  }
+
+  &--down {
+    border-color: var(--status-danger) !important;
+    color: var(--status-danger) !important;
+    background: var(--status-danger-bg) !important;
+  }
+}
+
+.shell-main {
+  min-height: calc(100vh - 64px);
+}
